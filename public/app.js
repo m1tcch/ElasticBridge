@@ -949,12 +949,9 @@
     return s;
   }
 
-  // ---- Table Rendering ----
-  function renderTableView(data) {
-    if (typeof data !== 'object' || data === null) {
-      dom.resultsContainer.innerHTML = '<div class="empty-state">Table view requires JSON object results</div>';
-      return;
-    }
+  // ---- Table data extraction ----
+  function getTableData(data) {
+    if (typeof data !== 'object' || data === null) return null;
 
     let rows;
     if (data.hits && Array.isArray(data.hits.hits)) {
@@ -975,10 +972,7 @@
       rows = [flattenObject(data)];
     }
 
-    if (rows.length === 0) {
-      dom.resultsContainer.innerHTML = '<div class="empty-state">No rows to display</div>';
-      return;
-    }
+    if (rows.length === 0) return null;
 
     const colSet = new Set();
     rows.forEach(r => Object.keys(r).forEach(k => colSet.add(k)));
@@ -1000,6 +994,43 @@
         return dir === 'asc' ? cmp : -cmp;
       });
     }
+
+    return { rows, cols };
+  }
+
+  function cellToString(val) {
+    if (val === undefined || val === null) return '';
+    if (typeof val === 'object') return JSON.stringify(val);
+    return String(val);
+  }
+
+  function tableToDelimited(data, delimiter) {
+    const td = getTableData(data);
+    if (!td) return null;
+    const escape = delimiter === '\t'
+      ? (v) => v.replace(/[\t\n\r]/g, ' ')
+      : (v) => {
+          if (v.includes(delimiter) || v.includes('"') || v.includes('\n')) {
+            return '"' + v.replace(/"/g, '""') + '"';
+          }
+          return v;
+        };
+    const lines = [td.cols.map(escape).join(delimiter)];
+    for (const row of td.rows) {
+      lines.push(td.cols.map(c => escape(cellToString(row[c]))).join(delimiter));
+    }
+    return lines.join('\n');
+  }
+
+  // ---- Table Rendering ----
+  function renderTableView(data) {
+    const td = getTableData(data);
+    if (!td) {
+      dom.resultsContainer.innerHTML = '<div class="empty-state">Table view requires results with rows</div>';
+      return;
+    }
+
+    const { rows, cols } = td;
 
     const wrap = document.createElement('div');
     wrap.className = 'results-table-wrap';
@@ -1289,8 +1320,8 @@
     });
   }
 
-  function downloadFile(content, filename) {
-    const blob = new Blob([content], { type: 'application/json' });
+  function downloadFile(content, filename, mimeType = 'application/json') {
+    const blob = new Blob([content], { type: mimeType });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -1433,12 +1464,22 @@
 
     // Results actions
     dom.btnCopyResult.addEventListener('click', () => {
-      if (state.lastResult) copyToClipboard(state.lastResult);
+      if (!state.lastResultData) return;
+      if (state.viewMode === 'table') {
+        const tsv = tableToDelimited(state.lastResultData, '\t');
+        if (tsv) copyToClipboard(tsv);
+      } else {
+        if (state.lastResult) copyToClipboard(state.lastResult);
+      }
     });
     dom.btnDownloadResult.addEventListener('click', () => {
-      if (state.lastResult) {
-        const ts = new Date().toISOString().replace(/[:.]/g, '-');
-        downloadFile(state.lastResult, `elasticbridge-${ts}.json`);
+      if (!state.lastResultData) return;
+      const ts = new Date().toISOString().replace(/[:.]/g, '-');
+      if (state.viewMode === 'table') {
+        const csv = tableToDelimited(state.lastResultData, ',');
+        if (csv) downloadFile(csv, `elasticbridge-${ts}.csv`, 'text/csv');
+      } else {
+        if (state.lastResult) downloadFile(state.lastResult, `elasticbridge-${ts}.json`, 'application/json');
       }
     });
     dom.toggleWrap.addEventListener('change', () => {
