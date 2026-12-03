@@ -19,6 +19,7 @@
     viewMode: 'json',
     tableSortCol: null,
     tableSortDir: 'asc',
+    resultSearchTerm: '',
   };
 
   // ---- DOM refs ----
@@ -91,6 +92,9 @@
     passthroughStatus: $('#passthrough-status'),
     btnExportHistoryJson: $('#btn-export-history-json'),
     btnExportHistoryCsv: $('#btn-export-history-csv'),
+    resultSearch: $('#result-search'),
+    resultSearchCount: $('#result-search-count'),
+    queryResize: $('#query-resize'),
   };
 
   // ---- Proxy fetch ----
@@ -918,7 +922,16 @@
       if (typeof res.data === 'object' && res.data.hits) {
         const total = res.data.hits.total;
         const count = typeof total === 'object' ? total.value : total;
-        dom.resultHits.textContent = count != null ? `${count.toLocaleString()} hits` : '';
+        const relation = typeof total === 'object' ? total.relation : 'eq';
+        const returned = Array.isArray(res.data.hits.hits) ? res.data.hits.hits.length : 0;
+        const prefix = relation === 'gte' ? '>' : '';
+        if (count != null) {
+          if (returned < count) {
+            dom.resultHits.textContent = `${returned} of ${prefix}${count.toLocaleString()} hits`;
+          } else {
+            dom.resultHits.textContent = `${prefix}${count.toLocaleString()} hits`;
+          }
+        }
       }
 
       renderCurrentView();
@@ -937,9 +950,12 @@
   function renderCurrentView() {
     if (!state.lastResultData) return;
     if (state.viewMode === 'table') {
-      renderTableView(state.lastResultData);
+      renderTableView(state.lastResultData, state.resultSearchTerm);
     } else {
       renderJsonView(state.lastResultData);
+      if (state.resultSearchTerm) {
+        highlightJsonMatches(state.resultSearchTerm);
+      }
     }
   }
 
@@ -1111,7 +1127,7 @@
   }
 
   // ---- Table Rendering ----
-  function renderTableView(data) {
+  function renderTableView(data, filterTerm = '') {
     const td = getTableData(data);
     if (!td) {
       dom.resultsContainer.innerHTML = '<div class="empty-state">Table view requires results with rows</div>';
@@ -1119,6 +1135,28 @@
     }
 
     const { rows, cols } = td;
+    const lowerFilter = filterTerm.toLowerCase();
+
+    let displayRows = rows;
+    if (lowerFilter) {
+      displayRows = rows.filter(row =>
+        cols.some(col => {
+          const val = row[col];
+          return val !== undefined && val !== null && String(val).toLowerCase().includes(lowerFilter);
+        })
+      );
+    }
+
+    if (lowerFilter) {
+      dom.resultSearchCount.textContent = `${displayRows.length} of ${rows.length} rows`;
+    } else if (!state.resultSearchTerm) {
+      dom.resultSearchCount.textContent = '';
+    }
+
+    if (lowerFilter && displayRows.length === 0) {
+      dom.resultsContainer.innerHTML = '<div class="table-filter-empty">No rows match your search</div>';
+      return;
+    }
 
     const wrap = document.createElement('div');
     wrap.className = 'results-table-wrap';
@@ -1147,7 +1185,7 @@
           state.tableSortCol = col;
           state.tableSortDir = 'asc';
         }
-        renderTableView(data);
+        renderTableView(data, filterTerm);
       });
       headerRow.appendChild(th);
     }
@@ -1155,7 +1193,7 @@
     table.appendChild(thead);
 
     const tbody = document.createElement('tbody');
-    rows.forEach((row, idx) => {
+    displayRows.forEach((row, idx) => {
       const tr = document.createElement('tr');
       const numTd = document.createElement('td');
       numTd.className = 'row-num';
@@ -1163,20 +1201,24 @@
       tr.appendChild(numTd);
 
       for (const col of cols) {
-        const td = document.createElement('td');
+        const cell = document.createElement('td');
         const val = row[col];
+        const strVal = cellToString(val);
         if (val === undefined || val === null) {
-          td.textContent = '-';
-          td.style.color = 'var(--text-dim)';
+          cell.textContent = '-';
+          cell.style.color = 'var(--text-dim)';
+        } else if (lowerFilter && strVal.toLowerCase().includes(lowerFilter)) {
+          cell.innerHTML = highlightText(strVal, filterTerm);
+          cell.title = strVal;
         } else if (typeof val === 'object') {
-          td.textContent = JSON.stringify(val);
-          td.title = JSON.stringify(val, null, 2);
+          cell.textContent = JSON.stringify(val);
+          cell.title = JSON.stringify(val, null, 2);
         } else {
-          td.textContent = String(val);
-          td.title = String(val);
+          cell.textContent = strVal;
+          cell.title = strVal;
         }
-        td.addEventListener('click', () => td.classList.toggle('cell-expanded'));
-        tr.appendChild(td);
+        cell.addEventListener('click', () => cell.classList.toggle('cell-expanded'));
+        tr.appendChild(cell);
       }
       tbody.appendChild(tr);
     });
@@ -1215,6 +1257,139 @@
       }
     }
     return [flattenObject(aggs)];
+  }
+
+  // ---- Results search ----
+  function debounce(fn, ms) {
+    let timer;
+    return (...args) => {
+      clearTimeout(timer);
+      timer = setTimeout(() => fn(...args), ms);
+    };
+  }
+
+  function highlightText(text, term) {
+    if (!term) return esc(text);
+    const lowerText = text.toLowerCase();
+    const lowerTerm = term.toLowerCase();
+    let result = '';
+    let lastIdx = 0;
+    let idx = lowerText.indexOf(lowerTerm, lastIdx);
+    while (idx !== -1) {
+      result += esc(text.slice(lastIdx, idx));
+      result += `<mark class="search-highlight">${esc(text.slice(idx, idx + term.length))}</mark>`;
+      lastIdx = idx + term.length;
+      idx = lowerText.indexOf(lowerTerm, lastIdx);
+    }
+    result += esc(text.slice(lastIdx));
+    return result;
+  }
+
+  function highlightJsonMatches(term) {
+    dom.resultsContainer.querySelectorAll('mark.search-highlight').forEach(m => {
+      const parent = m.parentNode;
+      parent.replaceChild(document.createTextNode(m.textContent), m);
+      parent.normalize();
+    });
+
+    if (!term) {
+      dom.resultSearchCount.textContent = '';
+      return;
+    }
+
+    dom.resultsContainer.querySelectorAll('.json-collapsible.collapsed').forEach(el => {
+      el.classList.remove('collapsed');
+    });
+
+    const lowerTerm = term.toLowerCase();
+    let count = 0;
+
+    const walker = document.createTreeWalker(
+      dom.resultsContainer,
+      NodeFilter.SHOW_TEXT,
+      null
+    );
+
+    const textNodes = [];
+    while (walker.nextNode()) {
+      textNodes.push(walker.currentNode);
+    }
+
+    for (const node of textNodes) {
+      const text = node.textContent;
+      const lowerText = text.toLowerCase();
+      if (!lowerText.includes(lowerTerm)) continue;
+
+      const frag = document.createDocumentFragment();
+      let lastIdx = 0;
+      let searchIdx = lowerText.indexOf(lowerTerm, lastIdx);
+      while (searchIdx !== -1) {
+        if (searchIdx > lastIdx) {
+          frag.appendChild(document.createTextNode(text.slice(lastIdx, searchIdx)));
+        }
+        const mark = document.createElement('mark');
+        mark.className = 'search-highlight';
+        mark.textContent = text.slice(searchIdx, searchIdx + term.length);
+        frag.appendChild(mark);
+        count++;
+        lastIdx = searchIdx + term.length;
+        searchIdx = lowerText.indexOf(lowerTerm, lastIdx);
+      }
+      if (lastIdx < text.length) {
+        frag.appendChild(document.createTextNode(text.slice(lastIdx)));
+      }
+      node.parentNode.replaceChild(frag, node);
+    }
+
+    dom.resultSearchCount.textContent = count > 0 ? `${count} found` : 'No matches';
+
+    const firstMatch = dom.resultsContainer.querySelector('mark.search-highlight');
+    if (firstMatch) {
+      firstMatch.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }
+  }
+
+  function applyResultSearch() {
+    if (!state.lastResultData) return;
+    if (state.viewMode === 'json') {
+      highlightJsonMatches(state.resultSearchTerm);
+    } else {
+      renderTableView(state.lastResultData, state.resultSearchTerm);
+    }
+  }
+
+  // ---- Query area resize ----
+  function initQueryResize() {
+    const queryArea = document.querySelector('.query-area');
+    let startY, startHeight;
+
+    dom.queryResize.addEventListener('mousedown', (e) => {
+      startY = e.clientY;
+      startHeight = queryArea.offsetHeight;
+      dom.queryResize.classList.add('dragging');
+      document.body.style.cursor = 'row-resize';
+      document.body.style.userSelect = 'none';
+      document.addEventListener('mousemove', onMove);
+      document.addEventListener('mouseup', onUp);
+      e.preventDefault();
+    });
+
+    function onMove(e) {
+      const delta = e.clientY - startY;
+      const newHeight = Math.max(80, Math.min(window.innerHeight * 0.85, startHeight + delta));
+      queryArea.style.height = newHeight + 'px';
+      queryArea.style.minHeight = 'auto';
+      queryArea.style.maxHeight = 'none';
+      queryArea.style.flex = 'none';
+    }
+
+    function onUp() {
+      dom.queryResize.classList.remove('dragging');
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+      document.removeEventListener('mousemove', onMove);
+      document.removeEventListener('mouseup', onUp);
+    }
   }
 
   // ---- History ----
@@ -1490,6 +1665,7 @@
     loadSavedConnection();
     renderTemplates();
     initResize();
+    initQueryResize();
 
     // Connection panel
     dom.btnConnection.addEventListener('click', () => dom.connectionPanel.classList.toggle('hidden'));
@@ -1659,6 +1835,21 @@
     });
     dom.toggleCollapse.addEventListener('change', () => {
       renderCurrentView();
+    });
+
+    // Results search
+    const debouncedSearch = debounce(() => {
+      state.resultSearchTerm = dom.resultSearch.value.trim();
+      applyResultSearch();
+    }, 150);
+    dom.resultSearch.addEventListener('input', debouncedSearch);
+    dom.resultSearch.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        dom.resultSearch.value = '';
+        state.resultSearchTerm = '';
+        applyResultSearch();
+        dom.resultSearch.blur();
+      }
     });
 
     // Close panels on outside click

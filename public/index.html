@@ -205,6 +205,7 @@
         </div>
       </div>
 
+      <div class="query-resize-handle" id="query-resize"></div>
       <div class="results-area">
         <div class="results-toolbar">
           <div class="results-info">
@@ -213,6 +214,10 @@
             <span id="result-hits"></span>
           </div>
           <div class="results-actions">
+            <div class="result-search-wrap">
+              <input type="text" id="result-search" placeholder="Search results..." class="result-search-input" spellcheck="false">
+              <span id="result-search-count" class="result-search-count"></span>
+            </div>
             <div class="view-toggle">
               <button class="view-btn active" data-view="json" title="JSON tree view">JSON</button>
               <button class="view-btn" data-view="table" title="Table view">Table</button>
