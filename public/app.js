@@ -9,6 +9,7 @@
     indices: [],
     selectedIndex: null,
     selectedIndices: new Set(),
+    multiSelectMode: false,
     indexTypeFilter: 'all',
     schema: null,
     builderClauses: [],
@@ -83,7 +84,9 @@
     convertOutput: $('#convert-output'),
     indexSelectionBar: $('#index-selection-bar'),
     selectionCount: $('#selection-count'),
+    btnMultiMode: $('#btn-multi-mode'),
     btnQuerySelected: $('#btn-query-selected'),
+    btnSelectAllVisible: $('#btn-select-all-visible'),
     btnClearSelection: $('#btn-clear-selection'),
     passthroughStatus: $('#passthrough-status'),
     btnExportHistoryJson: $('#btn-export-history-json'),
@@ -165,6 +168,7 @@
       }).then(() => {
         dom.passthroughStatus.innerHTML =
           'Passthrough active at <code>/api/&lt;path&gt;</code>';
+        startApiHistoryPolling();
       }).catch(() => {});
     } catch (err) {
       setConnected(false);
@@ -186,6 +190,7 @@
     dom.connectionStatus.textContent = 'Disconnected';
     dom.connectionStatus.style.color = 'var(--text-muted)';
     dom.passthroughStatus.innerHTML = '';
+    stopApiHistoryPolling();
     updateSelectionBar();
     resetBuilder();
   }
@@ -217,6 +222,15 @@
       el.dataset.name = idx.name;
       el.dataset.type = idx.type;
 
+      if (state.multiSelectMode) {
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.className = 'multi-check';
+        cb.checked = isMulti;
+        cb.addEventListener('change', () => toggleMultiSelect(idx.name));
+        el.appendChild(cb);
+      }
+
       const badge = document.createElement('span');
       badge.className = `index-type ${idx.type}`;
       badge.textContent = idx.type === 'data-stream' ? 'DS' : idx.type.slice(0, 3).toUpperCase();
@@ -229,7 +243,8 @@
       el.appendChild(badge);
       el.appendChild(nameSpan);
       el.addEventListener('click', (e) => {
-        if (e.ctrlKey || e.metaKey) {
+        if (e.target.classList.contains('multi-check')) return;
+        if (state.multiSelectMode || e.ctrlKey || e.metaKey) {
           toggleMultiSelect(idx.name);
         } else {
           selectIndex(idx.name);
@@ -268,7 +283,7 @@
 
   function updateSelectionBar() {
     const count = state.selectedIndices.size;
-    if (count > 0) {
+    if (count > 0 || state.multiSelectMode) {
       dom.indexSelectionBar.classList.remove('hidden');
       dom.selectionCount.textContent = `${count} selected`;
     } else {
@@ -281,6 +296,23 @@
     const joined = [...state.selectedIndices].join(',');
     dom.queryPath.value = `${joined}/_search`;
     dom.httpMethod.value = 'POST';
+  }
+
+  function selectAllVisible() {
+    const textFilter = dom.indexFilter.value.trim().toLowerCase();
+    let filtered = state.indices;
+    if (state.indexTypeFilter !== 'all') {
+      filtered = filtered.filter(i => i.type === state.indexTypeFilter);
+    }
+    if (textFilter) {
+      filtered = filtered.filter(i => i.name.toLowerCase().includes(textFilter));
+    }
+    for (const idx of filtered) {
+      state.selectedIndices.add(idx.name);
+    }
+    state.selectedIndex = null;
+    updateSelectionBar();
+    renderIndices();
   }
 
   // ---- Schema ----
@@ -1194,10 +1226,51 @@
       status,
       elapsed,
       timestamp: Date.now(),
+      source: 'ui',
     };
     state.history.unshift(entry);
-    if (state.history.length > 100) state.history = state.history.slice(0, 100);
+    if (state.history.length > 500) state.history = state.history.slice(0, 500);
     localStorage.setItem('elastic_history', JSON.stringify(state.history));
+  }
+
+  let apiHistoryTimer = null;
+  let lastApiHistoryTs = 0;
+
+  function startApiHistoryPolling() {
+    if (apiHistoryTimer) return;
+    apiHistoryTimer = setInterval(pollApiHistory, 3000);
+  }
+
+  function stopApiHistoryPolling() {
+    if (apiHistoryTimer) { clearInterval(apiHistoryTimer); apiHistoryTimer = null; }
+  }
+
+  async function pollApiHistory() {
+    try {
+      const res = await fetch(`/api-history?since=${lastApiHistoryTs}`);
+      if (!res.ok) return;
+      const entries = await res.json();
+      if (entries.length === 0) return;
+
+      for (const entry of entries) {
+        const isDupe = state.history.some(h =>
+          h.timestamp === entry.timestamp && h.path === entry.path && h.source === 'api'
+        );
+        if (!isDupe) {
+          state.history.push(entry);
+        }
+      }
+
+      state.history.sort((a, b) => b.timestamp - a.timestamp);
+      if (state.history.length > 500) state.history = state.history.slice(0, 500);
+      localStorage.setItem('elastic_history', JSON.stringify(state.history));
+
+      lastApiHistoryTs = Math.max(lastApiHistoryTs, ...entries.map(e => e.timestamp));
+
+      if (!dom.historyPanel.classList.contains('hidden')) {
+        renderHistory();
+      }
+    } catch {}
   }
 
   function renderHistory() {
@@ -1213,10 +1286,14 @@
 
       const statusClass = entry.status < 400 ? 'ok' : 'err';
       const time = new Date(entry.timestamp).toLocaleString();
+      const sourceBadge = entry.source === 'api'
+        ? '<span class="history-source api">API</span>'
+        : '<span class="history-source ui">UI</span>';
 
       el.innerHTML = `
         <div class="history-meta">
           <span>
+            ${sourceBadge}
             <span class="history-method">${esc(entry.method)}</span>
             <span class="history-status ${statusClass}">${entry.status}</span>
           </span>
@@ -1525,7 +1602,17 @@
     });
 
     // Multi-select index actions
+    dom.btnMultiMode.addEventListener('click', () => {
+      state.multiSelectMode = !state.multiSelectMode;
+      dom.btnMultiMode.classList.toggle('active', state.multiSelectMode);
+      if (!state.multiSelectMode) {
+        state.selectedIndices.clear();
+      }
+      updateSelectionBar();
+      renderIndices();
+    });
     dom.btnQuerySelected.addEventListener('click', querySelectedIndices);
+    dom.btnSelectAllVisible.addEventListener('click', selectAllVisible);
     dom.btnClearSelection.addEventListener('click', () => {
       state.selectedIndices.clear();
       updateSelectionBar();

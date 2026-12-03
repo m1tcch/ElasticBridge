@@ -52,11 +52,15 @@
             <button class="type-filter" data-type="data-stream" title="Data streams only">DS</button>
             <button class="type-filter" data-type="alias" title="Aliases only">ALI</button>
           </div>
-          <input type="text" id="index-filter" placeholder="Filter or wildcard (e.g. logs-*)" class="filter-input">
+          <div class="index-filter-row">
+            <input type="text" id="index-filter" placeholder="Filter or wildcard (e.g. logs-*)" class="filter-input">
+            <button class="btn btn-sm multi-toggle" id="btn-multi-mode" title="Toggle multi-select mode">Multi</button>
+          </div>
         </div>
         <div class="index-selection-bar hidden" id="index-selection-bar">
           <span id="selection-count">0 selected</span>
-          <button class="btn btn-sm" id="btn-query-selected" title="Set path to query all selected indices">Query selected</button>
+          <button class="btn btn-sm btn-primary" id="btn-query-selected" title="Set path to query all selected indices">Query selected</button>
+          <button class="btn btn-sm" id="btn-select-all-visible" title="Select all visible indices">Select all</button>
           <button class="btn btn-sm" id="btn-clear-selection">Clear</button>
         </div>
         <div id="index-list" class="index-list">

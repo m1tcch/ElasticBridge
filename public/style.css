@@ -526,6 +526,16 @@ main {
 .history-status { font-size: 11px; margin-left: 8px; }
 .history-status.ok { color: var(--green); }
 .history-status.err { color: var(--red); }
+.history-source {
+  font-size: 9px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 3px;
+  font-family: var(--font-mono);
+  margin-right: 4px;
+}
+.history-source.ui { background: #1f6feb33; color: var(--accent); }
+.history-source.api { background: #3fb95033; color: var(--green); }
 
 /* Schema tree */
 .schema-tree { font-family: var(--font-mono); font-size: 12px; line-height: 1.8; }
@@ -761,6 +771,26 @@ main {
   color: var(--accent);
 }
 
+/* Index filter row */
+.index-filter-row {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+.index-filter-row .filter-input { flex: 1; }
+.multi-toggle {
+  flex-shrink: 0;
+  font-size: 10px !important;
+  padding: 4px 6px !important;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+}
+.multi-toggle.active {
+  background: #1f6feb !important;
+  border-color: #1f6feb !important;
+  color: #fff !important;
+}
+
 /* Multi-select index bar */
 .index-selection-bar {
   display: flex;
@@ -778,6 +808,14 @@ main {
   background: #1f6feb1a;
   border-left: 2px solid var(--accent);
   padding-left: 10px;
+}
+.index-item .multi-check {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  margin: 0;
+  cursor: pointer;
+  accent-color: var(--accent);
 }
 
 /* Passthrough status */

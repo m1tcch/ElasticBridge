@@ -12,6 +12,7 @@ app.use(express.json({ limit: '50mb' }));
 app.use(express.text({ limit: '50mb' }));
 
 const stored = { apiKey: null, baseUrl: null };
+const apiHistory = [];
 
 app.post('/configure', (req, res) => {
   const { apiKey, baseUrl } = req.body || {};
@@ -27,10 +28,11 @@ app.get('/configure/status', (_req, res) => {
   res.json({ configured: !!(stored.apiKey && stored.baseUrl) });
 });
 
-function proxyToElastic(req, res, apiKey, baseUrl) {
+function proxyToElastic(req, res, apiKey, baseUrl, { track = false } = {}) {
   const pathSegments = Array.isArray(req.params.path) ? req.params.path.join('/') : req.params.path;
   const queryString = new URL(req.url, 'http://localhost').search || '';
   const elasticPath = '/' + pathSegments + queryString;
+  const startTime = Date.now();
   let targetUrl;
   try {
     targetUrl = new URL(elasticPath, baseUrl);
@@ -61,11 +63,41 @@ function proxyToElastic(req, res, apiKey, baseUrl) {
       const body = Buffer.concat(chunks);
       res.set('Content-Type', proxyRes.headers['content-type'] || 'application/json');
       res.send(body);
+      if (track) {
+        const reqBody = (req.method !== 'GET' && req.method !== 'HEAD')
+          ? (typeof req.body === 'string' ? req.body : JSON.stringify(req.body))
+          : '';
+        apiHistory.unshift({
+          method: req.method,
+          path: pathSegments + (queryString || ''),
+          body: (reqBody && reqBody !== '{}' && reqBody !== 'undefined') ? reqBody : '',
+          status: proxyRes.statusCode,
+          elapsed: Date.now() - startTime,
+          timestamp: startTime,
+          source: 'api',
+        });
+        if (apiHistory.length > 500) apiHistory.length = 500;
+      }
     });
   });
 
   proxyReq.on('error', (err) => {
     res.status(502).json({ error: `Proxy error: ${err.message}` });
+    if (track) {
+      const reqBody = (req.method !== 'GET' && req.method !== 'HEAD')
+        ? (typeof req.body === 'string' ? req.body : JSON.stringify(req.body))
+        : '';
+      apiHistory.unshift({
+        method: req.method,
+        path: pathSegments + (queryString || ''),
+        body: (reqBody && reqBody !== '{}' && reqBody !== 'undefined') ? reqBody : '',
+        status: 502,
+        elapsed: Date.now() - startTime,
+        timestamp: startTime,
+        source: 'api',
+      });
+      if (apiHistory.length > 500) apiHistory.length = 500;
+    }
   });
 
   if (req.method !== 'GET' && req.method !== 'HEAD') {
@@ -96,7 +128,13 @@ app.all('/api/{*path}', (req, res) => {
     });
   }
 
-  proxyToElastic(req, res, stored.apiKey, stored.baseUrl);
+  proxyToElastic(req, res, stored.apiKey, stored.baseUrl, { track: true });
+});
+
+app.get('/api-history', (_req, res) => {
+  const since = parseInt(new URL(_req.url, 'http://localhost').searchParams.get('since')) || 0;
+  const entries = since ? apiHistory.filter(e => e.timestamp > since) : apiHistory;
+  res.json(entries);
 });
 
 app.listen(PORT, () => {
