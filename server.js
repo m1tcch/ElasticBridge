@@ -11,14 +11,23 @@ app.use(express.static(path.join(__dirname, 'public')));
 app.use(express.json({ limit: '50mb' }));
 app.use(express.text({ limit: '50mb' }));
 
-app.all('/proxy/{*path}', (req, res) => {
-  const apiKey = req.headers['x-elastic-api-key'];
-  const baseUrl = req.headers['x-elastic-base-url'];
+const stored = { apiKey: null, baseUrl: null };
 
+app.post('/configure', (req, res) => {
+  const { apiKey, baseUrl } = req.body || {};
   if (!apiKey || !baseUrl) {
-    return res.status(400).json({ error: 'Missing x-elastic-api-key or x-elastic-base-url header' });
+    return res.status(400).json({ error: 'Missing apiKey or baseUrl' });
   }
+  stored.apiKey = apiKey;
+  stored.baseUrl = baseUrl.replace(/\/+$/, '');
+  res.json({ ok: true });
+});
 
+app.get('/configure/status', (_req, res) => {
+  res.json({ configured: !!(stored.apiKey && stored.baseUrl) });
+});
+
+function proxyToElastic(req, res, apiKey, baseUrl) {
   const pathSegments = Array.isArray(req.params.path) ? req.params.path.join('/') : req.params.path;
   const queryString = new URL(req.url, 'http://localhost').search || '';
   const elasticPath = '/' + pathSegments + queryString;
@@ -67,8 +76,31 @@ app.all('/proxy/{*path}', (req, res) => {
   }
 
   proxyReq.end();
+}
+
+app.all('/proxy/{*path}', (req, res) => {
+  const apiKey = req.headers['x-elastic-api-key'];
+  const baseUrl = req.headers['x-elastic-base-url'];
+
+  if (!apiKey || !baseUrl) {
+    return res.status(400).json({ error: 'Missing x-elastic-api-key or x-elastic-base-url header' });
+  }
+
+  proxyToElastic(req, res, apiKey, baseUrl);
+});
+
+app.all('/api/{*path}', (req, res) => {
+  if (!stored.apiKey || !stored.baseUrl) {
+    return res.status(503).json({
+      error: 'No credentials configured. Connect via the ElasticBridge UI first, or POST to /configure.',
+    });
+  }
+
+  proxyToElastic(req, res, stored.apiKey, stored.baseUrl);
 });
 
 app.listen(PORT, () => {
   console.log(`ElasticBridge running at http://localhost:${PORT}`);
+  console.log(`  UI:          http://localhost:${PORT}`);
+  console.log(`  Passthrough: http://localhost:${PORT}/api/<path>`);
 });

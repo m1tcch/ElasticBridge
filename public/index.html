@@ -37,6 +37,7 @@
         <button class="btn" id="btn-disconnect">Disconnect</button>
       </div>
       <div id="connection-status"></div>
+      <div id="passthrough-status" class="passthrough-status"></div>
     </div>
   </div>
 
@@ -51,7 +52,12 @@
             <button class="type-filter" data-type="data-stream" title="Data streams only">DS</button>
             <button class="type-filter" data-type="alias" title="Aliases only">ALI</button>
           </div>
-          <input type="text" id="index-filter" placeholder="Filter indices..." class="filter-input">
+          <input type="text" id="index-filter" placeholder="Filter or wildcard (e.g. logs-*)" class="filter-input">
+        </div>
+        <div class="index-selection-bar hidden" id="index-selection-bar">
+          <span id="selection-count">0 selected</span>
+          <button class="btn btn-sm" id="btn-query-selected" title="Set path to query all selected indices">Query selected</button>
+          <button class="btn btn-sm" id="btn-clear-selection">Clear</button>
         </div>
         <div id="index-list" class="index-list">
           <div class="empty-state">Connect to load indices</div>
@@ -228,6 +234,8 @@
     <div class="panel-header">
       <h3>Query History</h3>
       <div>
+        <button class="btn btn-sm" id="btn-export-history-json" title="Export as JSON">Export JSON</button>
+        <button class="btn btn-sm" id="btn-export-history-csv" title="Export as CSV">Export CSV</button>
         <button class="btn btn-sm" id="btn-clear-history">Clear All</button>
         <button class="btn-close" id="btn-close-history">&times;</button>
       </div>

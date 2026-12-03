@@ -8,6 +8,7 @@
     connected: false,
     indices: [],
     selectedIndex: null,
+    selectedIndices: new Set(),
     indexTypeFilter: 'all',
     schema: null,
     builderClauses: [],
@@ -80,6 +81,13 @@
     btnConvert: $('#btn-convert'),
     btnConvertCopy: $('#btn-convert-copy'),
     convertOutput: $('#convert-output'),
+    indexSelectionBar: $('#index-selection-bar'),
+    selectionCount: $('#selection-count'),
+    btnQuerySelected: $('#btn-query-selected'),
+    btnClearSelection: $('#btn-clear-selection'),
+    passthroughStatus: $('#passthrough-status'),
+    btnExportHistoryJson: $('#btn-export-history-json'),
+    btnExportHistoryCsv: $('#btn-export-history-csv'),
   };
 
   // ---- Proxy fetch ----
@@ -149,6 +157,15 @@
       renderIndices();
       dom.connectionStatus.textContent = `Connected - ${all.length} indices loaded`;
       dom.connectionStatus.style.color = 'var(--green)';
+
+      fetch('/configure', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ apiKey: state.apiKey, baseUrl: state.baseUrl }),
+      }).then(() => {
+        dom.passthroughStatus.innerHTML =
+          'Passthrough active at <code>/api/&lt;path&gt;</code>';
+      }).catch(() => {});
     } catch (err) {
       setConnected(false);
       dom.connectionStatus.textContent = `Error: ${err.message}`;
@@ -163,10 +180,13 @@
     setConnected(false);
     state.indices = [];
     state.selectedIndex = null;
+    state.selectedIndices.clear();
     state.schema = null;
     dom.indexList.innerHTML = '<div class="empty-state">Connect to load indices</div>';
     dom.connectionStatus.textContent = 'Disconnected';
     dom.connectionStatus.style.color = 'var(--text-muted)';
+    dom.passthroughStatus.innerHTML = '';
+    updateSelectionBar();
     resetBuilder();
   }
 
@@ -191,7 +211,9 @@
     const fragment = document.createDocumentFragment();
     for (const idx of filtered) {
       const el = document.createElement('div');
-      el.className = `index-item${state.selectedIndex === idx.name ? ' selected' : ''}`;
+      const isSelected = state.selectedIndex === idx.name;
+      const isMulti = state.selectedIndices.has(idx.name);
+      el.className = `index-item${isSelected ? ' selected' : ''}${isMulti ? ' multi-selected' : ''}`;
       el.dataset.name = idx.name;
       el.dataset.type = idx.type;
 
@@ -206,7 +228,13 @@
 
       el.appendChild(badge);
       el.appendChild(nameSpan);
-      el.addEventListener('click', () => selectIndex(idx.name));
+      el.addEventListener('click', (e) => {
+        if (e.ctrlKey || e.metaKey) {
+          toggleMultiSelect(idx.name);
+        } else {
+          selectIndex(idx.name);
+        }
+      });
       el.addEventListener('dblclick', () => showSchema(idx.name));
       fragment.appendChild(el);
     }
@@ -217,14 +245,42 @@
 
   function selectIndex(name) {
     state.selectedIndex = name;
+    state.selectedIndices.clear();
     dom.queryPath.value = `${name}/_search`;
     dom.pathPrefix.textContent = '/';
-
-    $$('.index-item').forEach(el => {
-      el.classList.toggle('selected', el.dataset.name === name);
-    });
-
+    updateSelectionBar();
+    renderIndices();
     loadSchemaForBuilder(name);
+  }
+
+  function toggleMultiSelect(name) {
+    if (state.selectedIndices.has(name)) {
+      state.selectedIndices.delete(name);
+    } else {
+      state.selectedIndices.add(name);
+    }
+    if (state.selectedIndices.size > 0) {
+      state.selectedIndex = null;
+    }
+    updateSelectionBar();
+    renderIndices();
+  }
+
+  function updateSelectionBar() {
+    const count = state.selectedIndices.size;
+    if (count > 0) {
+      dom.indexSelectionBar.classList.remove('hidden');
+      dom.selectionCount.textContent = `${count} selected`;
+    } else {
+      dom.indexSelectionBar.classList.add('hidden');
+    }
+  }
+
+  function querySelectedIndices() {
+    if (state.selectedIndices.size === 0) return;
+    const joined = [...state.selectedIndices].join(',');
+    dom.queryPath.value = `${joined}/_search`;
+    dom.httpMethod.value = 'POST';
   }
 
   // ---- Schema ----
@@ -1445,6 +1501,35 @@
       state.history = [];
       localStorage.setItem('elastic_history', '[]');
       renderHistory();
+    });
+    dom.btnExportHistoryJson.addEventListener('click', () => {
+      if (state.history.length === 0) return;
+      const ts = new Date().toISOString().replace(/[:.]/g, '-');
+      downloadFile(JSON.stringify(state.history, null, 2), `elasticbridge-history-${ts}.json`, 'application/json');
+    });
+    dom.btnExportHistoryCsv.addEventListener('click', () => {
+      if (state.history.length === 0) return;
+      const ts = new Date().toISOString().replace(/[:.]/g, '-');
+      const csvEsc = (v) => {
+        const s = String(v);
+        return (s.includes(',') || s.includes('"') || s.includes('\n'))
+          ? '"' + s.replace(/"/g, '""') + '"'
+          : s;
+      };
+      const header = 'timestamp,method,path,status,elapsed_ms,body';
+      const rows = state.history.map(e =>
+        [new Date(e.timestamp).toISOString(), e.method, e.path, e.status, e.elapsed, e.body]
+          .map(csvEsc).join(',')
+      );
+      downloadFile(header + '\n' + rows.join('\n'), `elasticbridge-history-${ts}.csv`, 'text/csv');
+    });
+
+    // Multi-select index actions
+    dom.btnQuerySelected.addEventListener('click', querySelectedIndices);
+    dom.btnClearSelection.addEventListener('click', () => {
+      state.selectedIndices.clear();
+      updateSelectionBar();
+      renderIndices();
     });
 
     // Schema

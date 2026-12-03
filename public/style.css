@@ -760,3 +760,38 @@ main {
   font-size: 11px;
   color: var(--accent);
 }
+
+/* Multi-select index bar */
+.index-selection-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.index-selection-bar.hidden { display: none; }
+.index-selection-bar #selection-count { flex: 1; }
+.index-item.multi-selected {
+  background: #1f6feb1a;
+  border-left: 2px solid var(--accent);
+  padding-left: 10px;
+}
+
+/* Passthrough status */
+.passthrough-status {
+  font-size: 11px;
+  color: var(--text-dim);
+  min-height: 16px;
+  line-height: 1.4;
+}
+.passthrough-status code {
+  background: var(--bg);
+  padding: 1px 4px;
+  border-radius: 3px;
+  font-size: 11px;
+  color: var(--accent);
+  font-family: var(--font-mono);
+}
