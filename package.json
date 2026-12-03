@@ -1,0 +1,26 @@
+{
+  "name": "elasticbridge",
+  "version": "1.0.0",
+  "description": "Lightweight webapp for querying Elasticsearch and Elastic SIEM instances",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "keywords": [
+    "elasticsearch",
+    "elastic",
+    "siem",
+    "kibana",
+    "api",
+    "query"
+  ],
+  "license": "ISC",
+  "type": "commonjs",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "dependencies": {
+    "express": "^5.3.0"
+  }
+}

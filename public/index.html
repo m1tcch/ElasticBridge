@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ElasticBridge</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <div class="header-left">
+      <h1>ElasticBridge</h1>
+    </div>
+    <div class="header-right">
+      <button id="btn-connection" class="btn btn-sm" title="Connection settings">
+        <span class="status-dot disconnected" id="status-dot"></span>
+        Connection
+      </button>
+    </div>
+  </header>
+
+  <div id="connection-panel" class="panel hidden">
+    <div class="panel-header">
+      <h3>Connection Settings</h3>
+      <button class="btn-close" id="btn-close-connection">&times;</button>
+    </div>
+    <div class="panel-body">
+      <label>Base URL
+        <input type="url" id="input-base-url" placeholder="https://your-elastic.cloud:9243" spellcheck="false">
+      </label>
+      <label>API Key
+        <input type="password" id="input-api-key" placeholder="Your Elasticsearch API key" spellcheck="false">
+        <button class="btn-toggle-vis" id="btn-toggle-key" title="Show/hide key">eye</button>
+      </label>
+      <div class="panel-actions">
+        <button class="btn btn-primary" id="btn-connect">Connect & Load Indices</button>
+        <button class="btn" id="btn-disconnect">Disconnect</button>
+      </div>
+      <div id="connection-status"></div>
+    </div>
+  </div>
+
+  <main>
+    <div class="sidebar" id="sidebar">
+      <div class="sidebar-section">
+        <div class="sidebar-header">
+          <h3>Indices</h3>
+          <div class="index-type-filters">
+            <button class="type-filter active" data-type="all" title="Show all">All</button>
+            <button class="type-filter" data-type="index" title="Indices only">IDX</button>
+            <button class="type-filter" data-type="data-stream" title="Data streams only">DS</button>
+            <button class="type-filter" data-type="alias" title="Aliases only">ALI</button>
+          </div>
+          <input type="text" id="index-filter" placeholder="Filter indices..." class="filter-input">
+        </div>
+        <div id="index-list" class="index-list">
+          <div class="empty-state">Connect to load indices</div>
+        </div>
+      </div>
+      <div class="resize-handle" id="sidebar-resize"></div>
+    </div>
+
+    <div class="workspace">
+      <div class="query-area">
+        <div class="query-toolbar">
+          <select id="http-method">
+            <option value="GET">GET</option>
+            <option value="POST">POST</option>
+            <option value="PUT">PUT</option>
+            <option value="DELETE">DELETE</option>
+          </select>
+          <div class="path-input-wrap">
+            <span class="path-prefix" id="path-prefix">/</span>
+            <input type="text" id="query-path" placeholder="_search" spellcheck="false" class="path-input">
+          </div>
+          <button class="btn btn-primary btn-execute" id="btn-execute" title="Execute (Ctrl+Enter)">Execute</button>
+          <button class="btn btn-sm" id="btn-history" title="Query history">History</button>
+        </div>
+
+        <div class="query-tabs">
+          <button class="tab active" data-tab="body">Body</button>
+          <button class="tab" data-tab="convert">Convert</button>
+          <button class="tab" data-tab="builder">Query Builder</button>
+          <button class="tab" data-tab="templates">Templates</button>
+        </div>
+
+        <div class="tab-content active" id="tab-body">
+          <textarea id="query-body" placeholder='{"query": {"match_all": {}}}' spellcheck="false"></textarea>
+        </div>
+
+        <div class="tab-content" id="tab-convert">
+          <div class="convert-container">
+            <div class="convert-header">
+              <label class="convert-source-label">Source syntax
+                <select id="convert-source">
+                  <option value="kql">KQL (Kibana Query Language)</option>
+                  <option value="splunk">Splunk SPL</option>
+                </select>
+              </label>
+            </div>
+            <textarea id="convert-input" placeholder="Paste your KQL or Splunk query here..." spellcheck="false"></textarea>
+            <div class="convert-actions">
+              <button class="btn btn-primary btn-sm" id="btn-convert">Convert to Elasticsearch DSL</button>
+              <button class="btn btn-sm" id="btn-convert-copy">Copy to Body</button>
+            </div>
+            <div class="convert-output-wrap">
+              <div class="convert-output-label">Elasticsearch DSL output</div>
+              <pre id="convert-output" class="convert-output"></pre>
+            </div>
+            <div class="convert-ref">
+              <details>
+                <summary>Supported syntax reference</summary>
+                <div class="convert-ref-body">
+                  <div class="convert-ref-col">
+                    <h4>KQL</h4>
+                    <code>field: value</code><br>
+                    <code>field: "exact phrase"</code><br>
+                    <code>field &gt; 100</code> <code>&lt;</code> <code>&gt;=</code> <code>&lt;=</code><br>
+                    <code>expr1 AND expr2</code><br>
+                    <code>expr1 OR expr2</code><br>
+                    <code>NOT expr</code><br>
+                    <code>field: *</code> (exists)<br>
+                    <code>field: prefix*</code> (wildcard)
+                  </div>
+                  <div class="convert-ref-col">
+                    <h4>Splunk SPL</h4>
+                    <code>index=myindex sourcetype=syslog</code><br>
+                    <code>search field=value</code><br>
+                    <code>field="exact value"</code><br>
+                    <code>field=val1 OR field=val2</code><br>
+                    <code>field!=value</code> (NOT)<br>
+                    <code>field&gt;100</code> <code>&lt;</code> <code>&gt;=</code> <code>&lt;=</code><br>
+                    <code>field=prefix*</code> (wildcard)<br>
+                    <code>| head 50</code> (size)<br>
+                    <code>| sort -field</code> (sort desc)<br>
+                    <code>| sort field</code> (sort asc)<br>
+                    <code>| table f1, f2</code> (_source includes)<br>
+                    <code>| stats count by field</code> (terms agg)
+                  </div>
+                </div>
+              </details>
+            </div>
+          </div>
+        </div>
+
+        <div class="tab-content" id="tab-builder">
+          <div id="builder-container">
+            <div class="builder-empty" id="builder-empty">Select an index to load its schema and build queries visually</div>
+            <div id="builder-content" class="hidden">
+              <div class="builder-row">
+                <label>Field
+                  <select id="builder-field"><option value="">Select field...</option></select>
+                </label>
+                <label>Condition
+                  <select id="builder-condition">
+                    <option value="match">match</option>
+                    <option value="term">term</option>
+                    <option value="range_gte">range (>=)</option>
+                    <option value="range_lte">range (<=)</option>
+                    <option value="range_between">range (between)</option>
+                    <option value="exists">exists</option>
+                    <option value="wildcard">wildcard</option>
+                    <option value="prefix">prefix</option>
+                  </select>
+                </label>
+                <label id="builder-value-label">Value
+                  <input type="text" id="builder-value" placeholder="value">
+                </label>
+                <label id="builder-value2-label" class="hidden">To
+                  <input type="text" id="builder-value2" placeholder="to value">
+                </label>
+                <button class="btn btn-sm" id="btn-add-clause">+ Add</button>
+              </div>
+              <div id="builder-clauses"></div>
+              <div class="builder-actions">
+                <label>Combine with
+                  <select id="builder-bool">
+                    <option value="must">must (AND)</option>
+                    <option value="should">should (OR)</option>
+                    <option value="must_not">must_not (NOT)</option>
+                    <option value="filter">filter</option>
+                  </select>
+                </label>
+                <label>Size
+                  <input type="number" id="builder-size" value="10" min="0" max="10000">
+                </label>
+                <button class="btn btn-primary btn-sm" id="btn-build-query">Build & Copy to Body</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="tab-content" id="tab-templates">
+          <div class="templates-grid" id="templates-grid"></div>
+        </div>
+      </div>
+
+      <div class="results-area">
+        <div class="results-toolbar">
+          <div class="results-info">
+            <span id="result-status"></span>
+            <span id="result-time"></span>
+            <span id="result-hits"></span>
+          </div>
+          <div class="results-actions">
+            <div class="view-toggle">
+              <button class="view-btn active" data-view="json" title="JSON tree view">JSON</button>
+              <button class="view-btn" data-view="table" title="Table view">Table</button>
+            </div>
+            <button class="btn btn-sm" id="btn-copy-result" title="Copy result">Copy</button>
+            <button class="btn btn-sm" id="btn-download-result" title="Download result">Download</button>
+            <label class="toggle-label">
+              <input type="checkbox" id="toggle-wrap"> Wrap
+            </label>
+            <label class="toggle-label">
+              <input type="checkbox" id="toggle-collapse"> Collapse
+            </label>
+          </div>
+        </div>
+        <div id="results-container" class="results-container">
+          <div class="empty-state">Results will appear here</div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <div id="history-panel" class="panel hidden">
+    <div class="panel-header">
+      <h3>Query History</h3>
+      <div>
+        <button class="btn btn-sm" id="btn-clear-history">Clear All</button>
+        <button class="btn-close" id="btn-close-history">&times;</button>
+      </div>
+    </div>
+    <div class="panel-body">
+      <div id="history-list" class="history-list"></div>
+    </div>
+  </div>
+
+  <div id="schema-panel" class="panel hidden">
+    <div class="panel-header">
+      <h3>Schema: <span id="schema-index-name"></span></h3>
+      <button class="btn-close" id="btn-close-schema">&times;</button>
+    </div>
+    <div class="panel-body">
+      <input type="text" id="schema-filter" placeholder="Filter fields..." class="filter-input">
+      <div id="schema-tree" class="schema-tree"></div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,74 @@
+const express = require('express');
+const { request: httpsRequest } = require('https');
+const { request: httpRequest } = require('http');
+const { URL } = require('url');
+const path = require('path');
+
+const app = express();
+const PORT = process.env.PORT || 3000;
+
+app.use(express.static(path.join(__dirname, 'public')));
+app.use(express.json({ limit: '50mb' }));
+app.use(express.text({ limit: '50mb' }));
+
+app.all('/proxy/{*path}', (req, res) => {
+  const apiKey = req.headers['x-elastic-api-key'];
+  const baseUrl = req.headers['x-elastic-base-url'];
+
+  if (!apiKey || !baseUrl) {
+    return res.status(400).json({ error: 'Missing x-elastic-api-key or x-elastic-base-url header' });
+  }
+
+  const pathSegments = Array.isArray(req.params.path) ? req.params.path.join('/') : req.params.path;
+  const queryString = new URL(req.url, 'http://localhost').search || '';
+  const elasticPath = '/' + pathSegments + queryString;
+  let targetUrl;
+  try {
+    targetUrl = new URL(elasticPath, baseUrl);
+  } catch {
+    return res.status(400).json({ error: 'Invalid base URL' });
+  }
+
+  const isHttps = targetUrl.protocol === 'https:';
+  const transport = isHttps ? httpsRequest : httpRequest;
+
+  const options = {
+    hostname: targetUrl.hostname,
+    port: targetUrl.port || (isHttps ? 443 : 80),
+    path: targetUrl.pathname + targetUrl.search,
+    method: req.method,
+    headers: {
+      'Authorization': `ApiKey ${apiKey}`,
+      'Content-Type': 'application/json',
+    },
+    rejectUnauthorized: false,
+  };
+
+  const proxyReq = transport(options, (proxyRes) => {
+    res.status(proxyRes.statusCode);
+    const chunks = [];
+    proxyRes.on('data', (chunk) => chunks.push(chunk));
+    proxyRes.on('end', () => {
+      const body = Buffer.concat(chunks);
+      res.set('Content-Type', proxyRes.headers['content-type'] || 'application/json');
+      res.send(body);
+    });
+  });
+
+  proxyReq.on('error', (err) => {
+    res.status(502).json({ error: `Proxy error: ${err.message}` });
+  });
+
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    const bodyStr = typeof req.body === 'string' ? req.body : JSON.stringify(req.body);
+    if (bodyStr && bodyStr !== '{}' && bodyStr !== 'undefined') {
+      proxyReq.write(bodyStr);
+    }
+  }
+
+  proxyReq.end();
+});
+
+app.listen(PORT, () => {
+  console.log(`ElasticBridge running at http://localhost:${PORT}`);
+});
